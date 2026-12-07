@@ -11,9 +11,6 @@ interface AuthModalProps {
   onClose: () => void;
 }
 
-const toEmail = (username: string) =>
-  `${username.trim().toLowerCase()}@hafezon.app`;
-
 export function AuthModal({ open, onClose }: AuthModalProps) {
   const { signIn, signUp } = useAuth();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
@@ -50,15 +47,15 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
     }
 
     setLoading(true);
-    const email = toEmail(username);
+    const name = username.trim().toLowerCase();
 
     if (mode === 'signin') {
-      const { error } = await signIn(email, password);
+      const { error } = await signIn(name, password);
       setLoading(false);
       if (error) setError(error);
       else onClose();
     } else {
-      const { error, loggedIn } = await signUp(email, password);
+      const { error, loggedIn } = await signUp(name, password);
       setLoading(false);
       if (error) setError(error);
       else if (loggedIn) onClose();

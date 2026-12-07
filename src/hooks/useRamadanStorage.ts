@@ -1,9 +1,9 @@
 import { useCallback } from 'react';
 import { RamadanProgress, RamadanSettings, RamadanDayProgress } from '@/types/ramadan';
-import { useSupabaseSync } from './useSupabaseSync';
+import { useCloudSync } from './useCloudSync';
 
 export const useRamadanStorage = () => {
-  const { data: progress, isLoaded, save, clear } = useSupabaseSync<RamadanProgress>(
+  const { data: progress, isLoaded, save, clear } = useCloudSync<RamadanProgress>(
     'ramadan',
     'ramadan-tracker-progress'
   );

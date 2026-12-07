@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { UserSettings, DailyTask } from '@/types/schedule';
-import { useSupabaseSync } from './useSupabaseSync';
+import { useCloudSync } from './useCloudSync';
 
 interface TaskCompletion {
   newMemorization: boolean;
@@ -20,7 +20,7 @@ interface UserProgress {
 }
 
 export const useLocalStorage = () => {
-  const { data: progress, isLoaded, save, clear } = useSupabaseSync<UserProgress>(
+  const { data: progress, isLoaded, save, clear } = useCloudSync<UserProgress>(
     'quran',
     'quran-memorization-progress'
   );

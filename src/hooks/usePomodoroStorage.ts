@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { PomodoroSession, PomodoroSettings, DEFAULT_POMODORO_SETTINGS } from '@/types/pomodoro';
-import { useSupabaseSync } from './useSupabaseSync';
+import { useCloudSync } from './useCloudSync';
 
 interface PomodoroData {
   sessions: PomodoroSession[];
@@ -13,7 +13,7 @@ const DEFAULT_DATA: PomodoroData = {
 };
 
 export function usePomodoroStorage() {
-  const { data: raw, isLoaded, save } = useSupabaseSync<PomodoroData>(
+  const { data: raw, isLoaded, save } = useCloudSync<PomodoroData>(
     'pomodoro',
     'pomodoro-data'
   );

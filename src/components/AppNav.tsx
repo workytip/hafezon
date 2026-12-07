@@ -80,9 +80,9 @@ export function NavLinks() {
 
           {user ? (
             <div className="flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground hidden lg:block truncate max-w-[120px]" title={user.email}>
+              <span className="text-xs text-muted-foreground hidden lg:block truncate max-w-[120px]" title={user.username}>
                 <User className="h-3 w-3 inline ml-1" />
-                {user.email}
+                {user.username}
               </span>
               <button
                 onClick={() => signOut()}

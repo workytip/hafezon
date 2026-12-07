@@ -3,7 +3,7 @@ import {
   DailyMuslimProgress, DailyMuslimSettings, DailyMuslimDayProgress,
   DEFAULT_DAILY_GOALS,
 } from '@/types/dailyMuslim';
-import { useSupabaseSync } from './useSupabaseSync';
+import { useCloudSync } from './useCloudSync';
 
 const buildInitialSettings = (): DailyMuslimSettings => ({
   goals: DEFAULT_DAILY_GOALS.map((g, i) => ({ ...g, order: i })),
@@ -16,7 +16,7 @@ const DEFAULT_PROGRESS: DailyMuslimProgress = {
 };
 
 export const useDailyMuslimStorage = () => {
-  const { data: raw, isLoaded, save, clear } = useSupabaseSync<DailyMuslimProgress>(
+  const { data: raw, isLoaded, save, clear } = useCloudSync<DailyMuslimProgress>(
     'daily_muslim',
     'daily-muslim-tracker'
   );

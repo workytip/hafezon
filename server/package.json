@@ -1,0 +1,17 @@
+{
+  "name": "hafezon-api",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Hafezon backend: username/password auth + per-user feature data (replaces Supabase)",
+  "main": "index.mjs",
+  "scripts": {
+    "start": "node index.mjs",
+    "migrate": "node migrate.mjs"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "pg": "^8.13.1"
+  }
+}
