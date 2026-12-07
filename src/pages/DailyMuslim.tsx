@@ -20,6 +20,7 @@ import {
 } from '@/types/dailyMuslim';
 import { DailyMuslimExportTable } from '@/components/DailyMuslimExportTable';
 import { MiniPomodoro } from '@/components/MiniPomodoro';
+import { SortableGoalList } from '@/components/SortableGoalList';
 import { PrayerTimesBar, PrayerTimeBadge } from '@/components/PrayerTimesBar';
 import { PrayerKey, usePrayerTimes } from '@/hooks/usePrayerTimes';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
@@ -55,8 +56,6 @@ const DailyMuslim = () => {
   const [view, setView] = useState<'day' | 'week' | 'month'>('day');
   const [showSettings, setShowSettings] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [exportMode, setExportMode] = useState<null | 'day' | 'week' | 'month'>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [newGoalLabel, setNewGoalLabel] = useState('');
@@ -141,14 +140,14 @@ const DailyMuslim = () => {
       sectionId: newGoalSection,
       order: goals.length,
     };
-    saveSettings({ goals: [...goals, newGoal] });
+    saveSettings({ ...progress.settings, goals: [...goals, newGoal] });
     setNewGoalLabel('');
     setNewGoalIcon('⭐');
     toast.success('تمت إضافة الهدف');
   };
 
   const removeGoal = (id: string) => {
-    saveSettings({ goals: goals.filter(g => g.id !== id) });
+    saveSettings({ ...progress.settings, goals: goals.filter(g => g.id !== id) });
   };
 
   const moveGoal = (id: string, dir: 'up' | 'down') => {
@@ -164,7 +163,7 @@ const DailyMuslim = () => {
       if (g.id === target.id) return { ...g, order: goal.order };
       return g;
     });
-    saveSettings({ goals: swapped });
+    saveSettings({ ...progress.settings, goals: swapped });
   };
 
   const handleReset = () => setShowResetConfirm(true);
@@ -366,7 +365,7 @@ const DailyMuslim = () => {
                 {/* قائمة الأهداف بالأقسام */}
                 <p className="text-xs text-muted-foreground flex items-center gap-1.5">
                   <GripVertical className="h-3.5 w-3.5" />
-                  اسحب الأهداف لتغيير ترتيبها داخل كل قسم
+                  رتّب الأهداف داخل كل قسم بالسحب من المقبض أو بالأسهم
                 </p>
                 {goalsBySection.map(({ section, items }) => (
                   <div key={section.id} className="space-y-2">
@@ -377,32 +376,12 @@ const DailyMuslim = () => {
                     {items.length === 0 ? (
                       <p className="text-sm text-muted-foreground italic px-3">لا توجد أهداف في هذا القسم</p>
                     ) : (
-                      <div className="space-y-1.5">
-                        {items.map(g => (
-                          <div
-                            key={g.id}
-                            draggable
-                            onDragStart={() => setDragId(g.id)}
-                            onDragOver={e => { e.preventDefault(); setDragOverId(g.id); }}
-                            onDrop={e => { e.preventDefault(); if (dragId) reorderGoals(dragId, g.id); setDragId(null); setDragOverId(null); }}
-                            onDragEnd={() => { setDragId(null); setDragOverId(null); }}
-                            className={cn(
-                              'flex items-center gap-2 p-2 rounded-lg border transition-all cursor-grab active:cursor-grabbing select-none',
-                              dragOverId === g.id ? 'border-primary bg-primary/5 scale-[1.01]' : 'bg-muted/30 border-border',
-                              dragId === g.id && 'opacity-40'
-                            )}
-                          >
-                            <GripVertical className="h-4 w-4 text-muted-foreground shrink-0" />
-                            <span className="text-xl">{g.icon}</span>
-                            <span className="flex-1 text-sm">{g.label}</span>
-                            <button
-                              onClick={() => removeGoal(g.id)}
-                              className="p-1 hover:bg-destructive/20 text-destructive rounded"
-                              aria-label="delete"
-                            ><Trash2 className="h-3.5 w-3.5" /></button>
-                          </div>
-                        ))}
-                      </div>
+                      <SortableGoalList
+                        items={items}
+                        onReorder={reorderGoals}
+                        onMove={moveGoal}
+                        onRemove={removeGoal}
+                      />
                     )}
                   </div>
                 ))}
