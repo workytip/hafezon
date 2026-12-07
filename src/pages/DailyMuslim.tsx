@@ -5,8 +5,7 @@ import {
   Sparkles, Image as ImageIcon, FileText, MessageSquare, BookOpen,
   Plus, Trash2, GripVertical, CheckCircle2, Timer,
 } from 'lucide-react';
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
+import { loadHtml2Canvas, loadJsPDF } from '@/lib/exportLibs';
 import { toast } from 'sonner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -188,7 +187,7 @@ const DailyMuslim = () => {
     try {
       if (document.fonts?.ready) await document.fonts.ready;
       await new Promise(r => setTimeout(r, 250));
-      const canvas = await html2canvas(exportRef.current, {
+      const canvas = await (await loadHtml2Canvas())(exportRef.current, {
         backgroundColor: '#ffffff',
         scale: as === 'image' ? 3 : 2,
         useCORS: true,
@@ -202,7 +201,7 @@ const DailyMuslim = () => {
         link.click();
       } else {
         const imgData = canvas.toDataURL('image/jpeg', 0.92);
-        const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        const pdf = new (await loadJsPDF())({ orientation: 'landscape', unit: 'mm', format: 'a4' });
         const pageW = pdf.internal.pageSize.getWidth();
         const pageH = pdf.internal.pageSize.getHeight();
         const margin = 8;

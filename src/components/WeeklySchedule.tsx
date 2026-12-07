@@ -19,8 +19,7 @@ import {
   CalendarDays
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
+import { loadHtml2Canvas, loadJsPDF } from '@/lib/exportLibs';
 import { toast } from 'sonner';
 import { ExportTable } from './ExportTable';
 import { MonthExportTable } from './MonthExportTable';
@@ -133,7 +132,7 @@ export const WeeklySchedule = ({
       MAX_SIDE / height,
     ));
 
-    return html2canvas(element, {
+    return (await loadHtml2Canvas())(element, {
       backgroundColor: '#ffffff',
       scale,
       useCORS: true,
@@ -196,7 +195,7 @@ export const WeeklySchedule = ({
       // JPEG يقلل الحجم بشكل كبير مقارنة بـ PNG ويمنع فساد الملف عند الضخامة
       const imgData = canvas.toDataURL('image/jpeg', 0.92);
 
-      const pdf = new jsPDF({
+      const pdf = new (await loadJsPDF())({
         orientation: 'landscape',
         unit: 'mm',
         format: 'a4',
@@ -249,7 +248,7 @@ export const WeeklySchedule = ({
         await document.fonts.ready;
       }
 
-      const pdf = new jsPDF({
+      const pdf = new (await loadJsPDF())({
         orientation: 'landscape',
         unit: 'mm',
         format: 'a4',
@@ -292,7 +291,7 @@ export const WeeklySchedule = ({
         tempContainer.appendChild(element.cloneNode(true));
         document.body.appendChild(tempContainer);
 
-        const canvas = await html2canvas(tempContainer, {
+        const canvas = await (await loadHtml2Canvas())(tempContainer, {
           backgroundColor: '#ffffff',
           scale: 2, // أسرع وأكثر استقراراً
           useCORS: true,

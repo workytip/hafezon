@@ -24,8 +24,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, ChevronUp, ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { BookOpen } from 'lucide-react';
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
+import { loadHtml2Canvas, loadJsPDF } from '@/lib/exportLibs';
 import { toast } from 'sonner';
 import { RamadanExportTable } from '@/components/RamadanExportTable';
 
@@ -239,7 +238,7 @@ const Ramadan = () => {
     try {
       if (document.fonts?.ready) await document.fonts.ready;
       await new Promise(r => setTimeout(r, 300));
-      const canvas = await html2canvas(exportRef.current, {
+      const canvas = await (await loadHtml2Canvas())(exportRef.current, {
         backgroundColor: '#ffffff',
         scale: 3,
         useCORS: true,
@@ -266,7 +265,7 @@ const Ramadan = () => {
     try {
       if (document.fonts?.ready) await document.fonts.ready;
       await new Promise(r => setTimeout(r, 300));
-      const canvas = await html2canvas(exportRef.current, {
+      const canvas = await (await loadHtml2Canvas())(exportRef.current, {
         backgroundColor: '#ffffff',
         scale: 3,
         useCORS: true,
@@ -274,7 +273,7 @@ const Ramadan = () => {
         windowWidth: 1200,
       });
       const imgData = canvas.toDataURL('image/jpeg', 0.95);
-      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const pdf = new (await loadJsPDF())({ orientation: 'landscape', unit: 'mm', format: 'a4' });
       const pageWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
       const margin = 8;
