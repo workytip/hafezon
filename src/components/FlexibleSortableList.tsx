@@ -1,12 +1,11 @@
 import { useState, useMemo, useCallback } from 'react';
-import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
+import { DndContext, closestCenter, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { surahs, juzs } from '@/data/quranData';
-import { GripVertical, Plus, ArrowLeft, Layers, ChevronDown, ChevronUp, X } from 'lucide-react';
+import { GripVertical, Plus, Layers, ChevronDown, ChevronUp, ChevronLeft, Undo2, Combine, CornerDownLeft } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 
 interface FlexibleSortableListProps {
@@ -17,189 +16,89 @@ interface FlexibleSortableListProps {
   getSurahsInJuz: (juzNumber: number) => number[];
 }
 
-// الأجزاء القصيرة (28-30) تُعامل كوحدات كاملة
-const SHORT_JUZ_THRESHOLD = 28;
+// الأجزاء الخمسة الأخيرة (26-30) كثيرة السور: تُعرض كمجموعات يمكن ضمها كاملة أو فردها سورة سورة
+const SHORT_JUZ_THRESHOLD = 26;
 
-// دالة للحصول على الأجزاء التي تتداخل مع سورة معينة
 const getJuzsForSurah = (surahNumber: number): number[] => {
   const surah = surahs.find(s => s.number === surahNumber);
   if (!surah) return [];
-  
   return juzs
     .filter(juz => surah.startPage <= juz.endPage && surah.endPage >= juz.startPage)
     .map(juz => juz.number);
 };
 
-// عنصر قابل للسحب في القائمة المرتبة
-const SortableItem = ({ 
-  id, 
-  children,
-  onMoveUp,
-  onMoveDown,
-  isFirst,
-  isLast,
-  showMoveButtons
-}: { 
-  id: string; 
-  children: React.ReactNode;
-  onMoveUp?: () => void;
-  onMoveDown?: () => void;
-  isFirst?: boolean;
-  isLast?: boolean;
-  showMoveButtons?: boolean;
-}) => {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id });
+const surahName = (n: number) => surahs.find(s => s.number === n)?.arabicName || '';
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
+const getItemName = (id: string) => {
+  const portion = id.match(/^surah-(\d+)-juz-(\d+)$/);
+  if (portion) return { name: `${surahName(+portion[1])} (جزء ${portion[2]})`, kind: 'portion' as const };
+  if (id.startsWith('juz-')) return { name: `الجزء ${id.replace('juz-', '')}`, kind: 'juz' as const };
+  return { name: surahName(parseInt(id.replace('surah-', ''))), kind: 'surah' as const };
+};
+
+// صف في قائمة الترتيب
+const SortableRow = ({
+  id, index, total, isAnchor, onSelectAnchor, onMove, onRemove,
+}: {
+  id: string;
+  index: number;
+  total: number;
+  isAnchor: boolean;
+  onSelectAnchor: () => void;
+  onMove: (to: number) => void;
+  onRemove: () => void;
+}) => {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const { name, kind } = getItemName(id);
 
   return (
     <div
       ref={setNodeRef}
-      style={style}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "flex items-center gap-2 p-2 bg-background rounded-lg border transition-all",
-        isDragging ? "opacity-50 shadow-lg border-primary z-50" : "border-border hover:border-primary/50"
+        'flex items-center gap-1 rounded-lg border bg-background p-1.5',
+        isDragging ? 'z-50 border-primary opacity-60 shadow-lg' : 'border-border',
+        isAnchor && 'border-primary ring-2 ring-primary/30',
       )}
     >
-      <div 
-        {...attributes} 
+      <div
+        {...attributes}
         {...listeners}
-        className="cursor-grab active:cursor-grabbing p-1 hover:bg-accent rounded touch-none"
+        className="cursor-grab touch-none rounded p-1.5 hover:bg-accent active:cursor-grabbing"
+        aria-label="اسحب لتغيير الترتيب"
       >
         <GripVertical className="h-4 w-4 text-muted-foreground" />
       </div>
-      <div className="flex-1 min-w-0">
-        {children}
-      </div>
-      {showMoveButtons && (
-        <div className="flex flex-col gap-0.5">
-          <button
-            type="button"
-            onClick={onMoveUp}
-            disabled={isFirst}
-            className="p-0.5 hover:bg-accent rounded disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            <ChevronUp className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            onClick={onMoveDown}
-            disabled={isLast}
-            className="p-0.5 hover:bg-accent rounded disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            <ChevronDown className="h-3 w-3" />
-          </button>
-        </div>
-      )}
-    </div>
-  );
-};
 
-// مكون عنصر متاح (سورة أو جزء أو جزء من سورة)
-const AvailableItem = ({
-  item,
-  onAdd,
-  isMultiJuz,
-  surahJuzs,
-  onExpandToggle,
-  isExpanded,
-  onAddPortion
-}: {
-  item: { type: string; id: string; name: string; surahNumber?: number; juzNumber?: number; portionJuz?: number };
-  onAdd: () => void;
-  isMultiJuz?: boolean;
-  surahJuzs?: number[];
-  onExpandToggle?: () => void;
-  isExpanded?: boolean;
-  onAddPortion?: (juzNum: number) => void;
-}) => {
-  // جزء كامل (28-30)
-  if (item.type === 'juz') {
-    return (
       <button
         type="button"
-        onClick={onAdd}
-        className="w-full flex items-center gap-2 p-2 rounded-lg bg-primary/5 hover:bg-primary/10 transition-colors text-right border border-primary/20"
+        onClick={onSelectAnchor}
+        className="flex min-w-0 flex-1 items-center gap-2 text-right"
+        title="اضغط لجعل الإضافة الجديدة بعد هذا العنصر"
       >
-        <Plus className="h-4 w-4 text-primary" />
-        <span className="font-medium text-sm">{item.name}</span>
+        <span className="w-6 shrink-0 text-xs text-muted-foreground">{index + 1}</span>
+        <span className={cn(
+          'truncate text-sm',
+          kind === 'juz' && 'font-medium text-primary',
+          kind === 'portion' && 'text-amber-600 dark:text-amber-400',
+        )}>
+          {name}
+        </span>
+        {isAnchor && <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-primary" />}
       </button>
-    );
-  }
 
-  // جزء محدد من سورة طويلة (مثل البقرة جزء 1)
-  if (item.type === 'surah-portion') {
-    return (
-      <button
-        type="button"
-        onClick={onAdd}
-        className="w-full flex items-center gap-2 p-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 transition-colors text-right border border-amber-500/30 border-dashed"
-      >
-        <Plus className="h-3 w-3 text-amber-600" />
-        <span className="text-sm text-amber-700 dark:text-amber-400">{item.name}</span>
-      </button>
-    );
-  }
-
-  // سورة عادية أو سورة متعددة الأجزاء
-  return (
-    <div className="border rounded-lg overflow-hidden">
-      <div className="flex items-center gap-2 p-2 hover:bg-accent/50 transition-colors">
-        <button
-          type="button"
-          onClick={onAdd}
-          className="flex-1 flex items-center gap-2 text-right"
-        >
-          <Plus className="h-3 w-3 text-muted-foreground" />
-          <span className="text-sm">{item.name}</span>
-          {isMultiJuz && surahJuzs && (
-            <Badge variant="outline" className="text-xs">
-              {surahJuzs.length} أجزاء
-            </Badge>
-          )}
-        </button>
-        {isMultiJuz && onExpandToggle && (
-          <button
-            type="button"
-            onClick={onExpandToggle}
-            className="p-1 hover:bg-background rounded text-xs text-muted-foreground"
-            title="اختيار جزء محدد"
-          >
-            {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          </button>
-        )}
-      </div>
-      
-      {/* أجزاء السورة الطويلة */}
-      {isExpanded && isMultiJuz && surahJuzs && onAddPortion && (
-        <div className="border-t bg-muted/30 p-2 space-y-1">
-          <p className="text-xs text-muted-foreground mb-2">اختر جزء محدد:</p>
-          <div className="flex flex-wrap gap-1">
-            {surahJuzs.map(juzNum => (
-              <Button
-                key={juzNum}
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => onAddPortion(juzNum)}
-                className="text-xs h-7"
-              >
-                جزء {juzNum}
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
+      <Button type="button" variant="ghost" size="icon" className="h-8 w-8" disabled={index === 0}
+        onClick={() => onMove(index - 1)} aria-label="لأعلى">
+        <ChevronUp className="h-4 w-4" />
+      </Button>
+      <Button type="button" variant="ghost" size="icon" className="h-8 w-8" disabled={index === total - 1}
+        onClick={() => onMove(index + 1)} aria-label="لأسفل">
+        <ChevronDown className="h-4 w-4" />
+      </Button>
+      <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive"
+        onClick={onRemove} aria-label="إرجاع إلى المتاح" title="إرجاع إلى المتاح">
+        <Undo2 className="h-4 w-4" />
+      </Button>
     </div>
   );
 };
@@ -211,352 +110,302 @@ export const FlexibleSortableList = ({
   onOrderChange,
   getSurahsInJuz,
 }: FlexibleSortableListProps) => {
-  const [expandedSurahs, setExpandedSurahs] = useState<Set<number>>(new Set());
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
+  // العنصر الذي تُدرج الإضافات الجديدة بعده (null = في آخر القائمة)
+  const [anchor, setAnchor] = useState<string | null>(null);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  // حساب كل السور المحفوظة
   const allMemorizedSurahs = useMemo(() => {
-    const surahSet = new Set<number>(memorizedSurahs);
-    memorizedJuzs.forEach((juzNumber) => {
-      const juz = juzs.find((j) => j.number === juzNumber);
-      if (!juz) return;
-      surahs.forEach((surah) => {
-        if (surah.startPage <= juz.endPage && surah.endPage >= juz.startPage) {
-          surahSet.add(surah.number);
-        }
-      });
-    });
-    return Array.from(surahSet).sort((a, b) => a - b);
-  }, [memorizedSurahs, memorizedJuzs]);
+    const set = new Set<number>(memorizedSurahs);
+    memorizedJuzs.forEach(j => getSurahsInJuz(j).forEach(s => set.add(s)));
+    return Array.from(set).sort((a, b) => a - b);
+  }, [memorizedSurahs, memorizedJuzs, getSurahsInJuz]);
 
-  // بناء قائمة العناصر المتاحة بشكل مسطح
-  const availableItems = useMemo(() => {
-    const selectedSet = new Set(customOrder);
-    const items: {
-      type: 'surah' | 'juz' | 'surah-portion';
-      id: string;
-      name: string;
-      surahNumber?: number;
-      juzNumber?: number;
-      surahJuzs?: number[];
-      portionJuz?: number;
-    }[] = [];
-    
-    // تتبع السور التي تمت إضافتها (ضمن الأجزاء القصيرة المحفوظة)
-    const addedSurahs = new Set<number>();
-    
-    // للأجزاء القصيرة (28-30)، أضفها كوحدات كاملة
-    for (let juzNum = SHORT_JUZ_THRESHOLD; juzNum <= 30; juzNum++) {
-      if (!memorizedJuzs.includes(juzNum)) continue;
-      
-      const juzId = `juz-${juzNum}`;
-      const surahsInJuz = getSurahsInJuz(juzNum);
-      
-      // أضف السور لقائمة المضافة لتجنب التكرار (سواء كان الجزء مختاراً أم لا)
-      surahsInJuz.forEach(s => addedSurahs.add(s));
-      
-      // إذا كان الجزء مختاراً، لا تعرضه
-      if (selectedSet.has(juzId)) continue;
-      
-      // تحقق إذا كانت كل سور الجزء مختارة فردياً
-      const allSurahsSelected = surahsInJuz.every(s => selectedSet.has(`surah-${s}`));
-      if (allSurahsSelected) continue;
-      
-      items.push({
-        type: 'juz',
-        id: juzId,
-        name: `الجزء ${juzNum}`,
-        juzNumber: juzNum
-      });
+  const memorizedSet = useMemo(() => new Set(allMemorizedSurahs), [allMemorizedSurahs]);
+  const selectedSet = useMemo(() => new Set(customOrder), [customOrder]);
+
+  // الأجزاء القصيرة المحفوظة كاملة (تُحسب من السور، لا تعتمد على اختيار الجزء)
+  const shortJuzGroups = useMemo(() => {
+    const groups: { juz: number; surahs: number[] }[] = [];
+    for (let j = SHORT_JUZ_THRESHOLD; j <= 30; j++) {
+      const inJuz = getSurahsInJuz(j);
+      if (inJuz.length > 0 && inJuz.every(s => memorizedSet.has(s))) groups.push({ juz: j, surahs: inJuz });
     }
-    
-    // للسور الأخرى (ليست في الأجزاء القصيرة)
-    allMemorizedSurahs.forEach(surahNum => {
-      // تخطي السور التي أُضيفت ضمن الأجزاء القصيرة
-      if (addedSurahs.has(surahNum)) return;
-      
-      const surah = surahs.find(s => s.number === surahNum);
-      if (!surah) return;
-      
-      const surahId = `surah-${surahNum}`;
-      const surahJuzs = getJuzsForSurah(surahNum);
-      
-      // تحقق إذا كانت السورة الكاملة مختارة
-      const isFullySelected = selectedSet.has(surahId);
-      if (isFullySelected) return;
-      
-      // للسور متعددة الأجزاء، تحقق من الأجزاء المختارة
-      if (surahJuzs.length > 1) {
-        const portionIds = surahJuzs.map(j => `surah-${surahNum}-juz-${j}`);
-        const selectedPortions = portionIds.filter(id => selectedSet.has(id));
-        
-        // إذا كل الأجزاء مختارة، لا تعرض شيء
-        if (selectedPortions.length === surahJuzs.length) return;
-        
-        // إذا بعض الأجزاء مختارة، اعرض الأجزاء المتبقية فقط
-        if (selectedPortions.length > 0) {
-          surahJuzs.forEach(juzNum => {
-            const portionId = `surah-${surahNum}-juz-${juzNum}`;
-            if (!selectedSet.has(portionId)) {
-              items.push({
-                type: 'surah-portion',
-                id: portionId,
-                name: `${surah.arabicName} (جزء ${juzNum})`,
-                surahNumber: surahNum,
-                portionJuz: juzNum
-              });
-            }
-          });
-          return;
-        }
-        
-        // لا شيء مختار، اعرض السورة كاملة مع خيار التوسيع
-        items.push({
-          type: 'surah',
-          id: surahId,
-          name: surah.arabicName,
-          surahNumber: surahNum,
-          surahJuzs: surahJuzs
-        });
-      } else {
-        // سورة عادية (جزء واحد)
-        items.push({
-          type: 'surah',
-          id: surahId,
-          name: surah.arabicName,
-          surahNumber: surahNum
-        });
-      }
-    });
-    
-    return items;
-  }, [allMemorizedSurahs, memorizedJuzs, customOrder, getSurahsInJuz]);
+    return groups;
+  }, [getSurahsInJuz, memorizedSet]);
 
-  // تبديل توسيع سورة
-  const toggleSurahExpansion = (surahNumber: number) => {
-    setExpandedSurahs(prev => {
-      const next = new Set(prev);
-      if (next.has(surahNumber)) {
-        next.delete(surahNumber);
-      } else {
-        next.add(surahNumber);
-      }
-      return next;
+  const groupedSurahs = useMemo(() => new Set(shortJuzGroups.flatMap(g => g.surahs)), [shortJuzGroups]);
+
+  // هل السورة (أو كل أجزائها) مختارة؟
+  const isSurahTaken = useCallback((n: number) => {
+    if (selectedSet.has(`surah-${n}`)) return true;
+    const sj = getJuzsForSurah(n);
+    if (sj.length > 1 && sj.every(j => selectedSet.has(`surah-${n}-juz-${j}`))) return true;
+    return shortJuzGroups.some(g => selectedSet.has(`juz-${g.juz}`) && g.surahs.includes(n));
+  }, [selectedSet, shortJuzGroups]);
+
+  // السور المتاحة خارج الأجزاء القصيرة
+  const otherSurahs = useMemo(
+    () => allMemorizedSurahs.filter(n => !groupedSurahs.has(n) && !isSurahTaken(n)),
+    [allMemorizedSurahs, groupedSurahs, isSurahTaken],
+  );
+
+  const visibleGroups = useMemo(
+    () => shortJuzGroups
+      .filter(g => !selectedSet.has(`juz-${g.juz}`))
+      // اختيار جزء مجاور لا يُخرج السورة المشتركة (مثل الذاريات بين 26 و27)
+      .map(g => ({ ...g, remaining: g.surahs.filter(s => !selectedSet.has(`surah-${s}`)) }))
+      .filter(g => g.remaining.length > 0),
+    [shortJuzGroups, selectedSet],
+  );
+
+  const availableCount = otherSurahs.length + visibleGroups.length;
+
+  // إدراج بعد العنصر المحدد أو في آخر القائمة
+  const insertIds = useCallback((ids: string[], removeIds: string[] = []) => {
+    const fresh = ids.filter(id => !customOrder.includes(id));
+    if (fresh.length === 0 && removeIds.length === 0) return;
+    const base = customOrder.filter(id => !removeIds.includes(id));
+    const at = anchor && base.includes(anchor) ? base.indexOf(anchor) + 1 : base.length;
+    const next = [...base.slice(0, at), ...fresh, ...base.slice(at)];
+    onOrderChange(next);
+    if (anchor && fresh.length > 0) setAnchor(fresh[fresh.length - 1]);
+  }, [customOrder, anchor, onOrderChange]);
+
+  const toggleGroup = (key: string) => setOpenGroups(prev => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+
+  // إضافة الجزء كاملاً يزيل سوره المضافة فردياً
+  const addWholeJuz = (juz: number, juzSurahs: number[]) =>
+    insertIds([`juz-${juz}`], juzSurahs.map(s => `surah-${s}`));
+
+  const addAll = () => {
+    const ids: string[] = [];
+    visibleGroups.forEach(g => {
+      if (g.remaining.length === g.surahs.length) ids.push(`juz-${g.juz}`);
+      else g.remaining.forEach(s => ids.push(`surah-${s}`));
     });
+    otherSurahs.forEach(n => {
+      const sj = getJuzsForSurah(n);
+      const portions = sj.map(j => `surah-${n}-juz-${j}`);
+      if (sj.length > 1 && portions.some(p => selectedSet.has(p))) ids.push(...portions);
+      else ids.push(`surah-${n}`);
+    });
+    insertIds(ids);
   };
 
-  // إضافة عنصر للقائمة
-  const addToOrder = useCallback((id: string) => {
-    if (!customOrder.includes(id)) {
-      onOrderChange([...customOrder, id]);
-    }
-  }, [customOrder, onOrderChange]);
+  const removeItem = (id: string) => {
+    onOrderChange(customOrder.filter(x => x !== id));
+    if (anchor === id) setAnchor(null);
+  };
 
-  // إضافة جزء من سورة طويلة
-  const addSurahPortion = useCallback((surahNumber: number, juzNumber: number) => {
-    const portionId = `surah-${surahNumber}-juz-${juzNumber}`;
-    if (!customOrder.includes(portionId)) {
-      onOrderChange([...customOrder, portionId]);
-      setExpandedSurahs(prev => {
-        const next = new Set(prev);
-        next.delete(surahNumber);
-        return next;
-      });
-    }
-  }, [customOrder, onOrderChange]);
+  const moveItem = (from: number, to: number) => {
+    if (to < 0 || to >= customOrder.length) return;
+    onOrderChange(arrayMove(customOrder, from, to));
+  };
 
-  // إضافة كل العناصر المتاحة
-  const addAllToOrder = useCallback(() => {
-    const newItems = availableItems.map(item => item.id);
-    onOrderChange([...customOrder, ...newItems]);
-  }, [availableItems, customOrder, onOrderChange]);
-
-  // إزالة عنصر من القائمة
-  const removeFromOrder = useCallback((id: string) => {
-    onOrderChange(customOrder.filter(item => item !== id));
-  }, [customOrder, onOrderChange]);
-
-  // مسح كل القائمة
-  const clearOrder = useCallback(() => {
-    onOrderChange([]);
-  }, [onOrderChange]);
-
-  // معالجة السحب والإفلات
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
     if (over && active.id !== over.id) {
-      const oldIndex = customOrder.indexOf(active.id as string);
-      const newIndex = customOrder.indexOf(over.id as string);
-      const newOrder = arrayMove(customOrder, oldIndex, newIndex);
-      onOrderChange(newOrder);
+      moveItem(customOrder.indexOf(active.id as string), customOrder.indexOf(over.id as string));
     }
   };
 
-  // نقل عنصر لأعلى/أسفل
-  const moveItem = (index: number, direction: 'up' | 'down') => {
-    const newIndex = direction === 'up' ? index - 1 : index + 1;
-    if (newIndex < 0 || newIndex >= customOrder.length) return;
-    const newOrder = arrayMove(customOrder, index, newIndex);
-    onOrderChange(newOrder);
+  // أجزاء أُضيفت كل سورها فردياً → يمكن ضمها مرة أخرى
+  const mergeableJuzs = shortJuzGroups.filter(g =>
+    !selectedSet.has(`juz-${g.juz}`) && g.surahs.every(s => selectedSet.has(`surah-${s}`)));
+
+  const mergeJuz = (juz: number, juzSurahs: number[]) => {
+    const ids = juzSurahs.map(s => `surah-${s}`);
+    const firstIndex = Math.min(...ids.map(id => customOrder.indexOf(id)));
+    const base = customOrder.filter(id => !ids.includes(id));
+    const at = customOrder.slice(0, firstIndex).filter(id => !ids.includes(id)).length;
+    onOrderChange([...base.slice(0, at), `juz-${juz}`, ...base.slice(at)]);
+    if (anchor && ids.includes(anchor)) setAnchor(`juz-${juz}`);
   };
 
-  // الحصول على اسم العنصر
-  const getItemName = (id: string) => {
-    // التحقق من كونه جزء فرعي من سورة طويلة (surah-X-juz-Y)
-    const portionMatch = id.match(/^surah-(\d+)-juz-(\d+)$/);
-    if (portionMatch) {
-      const surahNum = parseInt(portionMatch[1]);
-      const juzNum = parseInt(portionMatch[2]);
-      const surah = surahs.find(s => s.number === surahNum);
-      return { 
-        name: `${surah?.arabicName || ''} (جزء ${juzNum})`, 
-        isJuz: false, 
-        isSurahPortion: true
-      };
-    }
-    
-    if (id.startsWith('juz-')) {
-      const juzNum = parseInt(id.replace('juz-', ''));
-      return { name: `الجزء ${juzNum}`, isJuz: true };
-    } else {
-      const surahNum = parseInt(id.replace('surah-', ''));
-      const surah = surahs.find(s => s.number === surahNum);
-      return { name: surah?.arabicName || '', isJuz: false };
-    }
-  };
+  const addButtonClass = 'flex w-full items-center gap-2 rounded-lg p-2 text-right transition-colors hover:bg-accent/60';
 
   return (
-    <div className="flex gap-3 h-[420px]" dir="rtl">
-      {/* القائمة المتاحة - اليمين */}
-      <div className="flex-1 flex flex-col border rounded-xl overflow-hidden">
-        <div className="bg-accent/50 p-3 border-b flex items-center justify-between">
-          <div>
-            <h4 className="font-semibold text-sm flex items-center gap-2">
-              <Plus className="h-4 w-4" />
-              المتاح ({availableItems.length})
-            </h4>
-          </div>
-          {availableItems.length > 0 && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={addAllToOrder}
-              className="text-xs h-7"
-            >
+    <div className="flex flex-col gap-3 md:flex-row" dir="rtl">
+      {/* المتاح */}
+      <div className="flex flex-1 flex-col overflow-hidden rounded-xl border">
+        <div className="flex items-center justify-between border-b bg-accent/50 p-3">
+          <h4 className="flex items-center gap-2 text-sm font-semibold">
+            <Plus className="h-4 w-4" />
+            المتاح ({availableCount})
+          </h4>
+          {availableCount > 0 && (
+            <Button type="button" variant="ghost" size="sm" onClick={addAll} className="h-7 text-xs">
               إضافة الكل
             </Button>
           )}
         </div>
-        
-        <ScrollArea className="flex-1 p-2">
-          <div className="space-y-1.5">
-            {availableItems.length === 0 ? (
-              <p className="text-center text-muted-foreground py-8 text-sm">
-                {customOrder.length > 0 ? 'تم اختيار كل العناصر ✓' : 'لا توجد سور محفوظة'}
-              </p>
-            ) : (
-              availableItems.map(item => (
-                <AvailableItem
-                  key={item.id}
-                  item={item}
-                  onAdd={() => addToOrder(item.id)}
-                  isMultiJuz={!!item.surahJuzs}
-                  surahJuzs={item.surahJuzs}
-                  isExpanded={item.surahNumber ? expandedSurahs.has(item.surahNumber) : false}
-                  onExpandToggle={item.surahNumber ? () => toggleSurahExpansion(item.surahNumber!) : undefined}
-                  onAddPortion={item.surahNumber ? (juz) => addSurahPortion(item.surahNumber!, juz) : undefined}
-                />
-              ))
-            )}
-          </div>
-        </ScrollArea>
+
+        <div className="max-h-72 space-y-1.5 overflow-y-auto p-2 md:max-h-[420px]">
+          {availableCount === 0 && (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              {customOrder.length > 0 ? 'تم اختيار كل العناصر ✓' : 'لا توجد سور محفوظة'}
+            </p>
+          )}
+
+          {/* الأجزاء القصيرة: مجموعة قابلة للطي */}
+          {visibleGroups.map(g => {
+            const key = `juz-${g.juz}`;
+            const isOpen = openGroups.has(key);
+            const isWhole = g.remaining.length === g.surahs.length;
+            return (
+              <div key={key} className="overflow-hidden rounded-lg border border-primary/20">
+                <div className="flex items-center gap-1 bg-primary/5 p-1">
+                  <button type="button" onClick={() => toggleGroup(key)} className="flex flex-1 items-center gap-2 p-1.5 text-right">
+                    {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+                    <span className="text-sm font-medium">الجزء {g.juz}</span>
+                    <Badge variant="outline" className="text-xs">
+                      {isWhole ? `${g.surahs.length} سورة` : `متبقٍ ${g.remaining.length}`}
+                    </Badge>
+                  </button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 text-xs"
+                    onClick={() => isWhole
+                      ? addWholeJuz(g.juz, g.surahs)
+                      : insertIds(g.remaining.map(s => `surah-${s}`))}
+                  >
+                    <Plus className="h-3 w-3" />
+                    {isWhole ? 'الجزء كاملاً' : 'الباقي'}
+                  </Button>
+                </div>
+                {isOpen && (
+                  <div className="grid grid-cols-2 gap-1 border-t p-1.5">
+                    {g.remaining.map(s => (
+                      <button key={s} type="button" onClick={() => insertIds([`surah-${s}`])}
+                        className="flex items-center gap-1 rounded-md p-1.5 text-right text-xs hover:bg-accent">
+                        <Plus className="h-3 w-3 text-muted-foreground" />
+                        {surahName(s)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {/* بقية السور */}
+          {otherSurahs.map(n => {
+            const sj = getJuzsForSurah(n);
+            const key = `surah-${n}`;
+            const isMulti = sj.length > 1;
+            const freePortions = sj.filter(j => !selectedSet.has(`surah-${n}-juz-${j}`));
+            const partlyTaken = isMulti && freePortions.length < sj.length;
+            const isOpen = openGroups.has(key) || partlyTaken;
+            return (
+              <div key={key} className="overflow-hidden rounded-lg border">
+                <div className="flex items-center gap-1">
+                  {partlyTaken ? (
+                    <span className="flex-1 p-2 text-sm text-muted-foreground">{surahName(n)} — أجزاء متبقية</span>
+                  ) : (
+                    <button type="button" onClick={() => insertIds([key])} className={addButtonClass}>
+                      <Plus className="h-3 w-3 text-muted-foreground" />
+                      <span className="text-sm">{surahName(n)}</span>
+                      {isMulti && <Badge variant="outline" className="text-xs">{sj.length} أجزاء</Badge>}
+                    </button>
+                  )}
+                  {isMulti && !partlyTaken && (
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0"
+                      onClick={() => toggleGroup(key)} title="اختيار جزء محدد">
+                      {isOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                    </Button>
+                  )}
+                </div>
+                {isMulti && isOpen && (
+                  <div className="flex flex-wrap gap-1 border-t bg-muted/30 p-2">
+                    {freePortions.map(j => (
+                      <Button key={j} type="button" variant="outline" size="sm" className="h-7 text-xs"
+                        onClick={() => insertIds([`surah-${n}-juz-${j}`])}>
+                        جزء {j}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
-      {/* سهم التحويل */}
-      <div className="flex items-center">
-        <ArrowLeft className="h-5 w-5 text-muted-foreground" />
-      </div>
-
-      {/* القائمة المرتبة - اليسار */}
-      <div className="flex-1 flex flex-col border rounded-xl overflow-hidden">
-        <div className="bg-primary/10 p-3 border-b flex items-center justify-between">
-          <div>
-            <h4 className="font-semibold text-sm flex items-center gap-2">
-              <Layers className="h-4 w-4" />
-              ترتيب المراجعة ({customOrder.length})
-            </h4>
-          </div>
+      {/* ترتيب المراجعة */}
+      <div className="flex flex-1 flex-col overflow-hidden rounded-xl border">
+        <div className="flex items-center justify-between border-b bg-primary/10 p-3">
+          <h4 className="flex items-center gap-2 text-sm font-semibold">
+            <Layers className="h-4 w-4" />
+            ترتيب المراجعة ({customOrder.length})
+          </h4>
           {customOrder.length > 0 && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={clearOrder}
-              className="text-xs h-7 text-destructive hover:text-destructive"
-            >
-              مسح الكل
+            <Button type="button" variant="ghost" size="sm"
+              onClick={() => { onOrderChange([]); setAnchor(null); }}
+              className="h-7 text-xs text-destructive hover:text-destructive">
+              إرجاع الكل
             </Button>
           )}
         </div>
-        
-        <ScrollArea className="flex-1 p-2">
+
+        {customOrder.length > 0 && (
+          <p className="border-b px-3 py-1.5 text-[11px] text-muted-foreground">
+            {anchor
+              ? <>الإضافة التالية ستُدرج بعد «{getItemName(anchor).name}» · <button type="button" className="underline" onClick={() => setAnchor(null)}>في آخر القائمة</button></>
+              : 'اضغط على اسم عنصر لإدراج الإضافات الجديدة بعده · ↶ لإرجاعه إلى المتاح'}
+          </p>
+        )}
+
+        {mergeableJuzs.length > 0 && (
+          <div className="flex flex-wrap gap-1 border-b p-2">
+            {mergeableJuzs.map(g => (
+              <Button key={g.juz} type="button" variant="outline" size="sm" className="h-7 gap-1 text-xs"
+                onClick={() => mergeJuz(g.juz, g.surahs)}>
+                <Combine className="h-3 w-3" />
+                ضم سور الجزء {g.juz}
+              </Button>
+            ))}
+          </div>
+        )}
+
+        <div className="max-h-96 overflow-y-auto p-2 md:max-h-[420px]">
           {customOrder.length > 0 ? (
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleDragEnd}
-            >
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
               <SortableContext items={customOrder} strategy={verticalListSortingStrategy}>
                 <div className="space-y-1">
-                  {customOrder.map((id, index) => {
-                    const { name, isJuz, isSurahPortion } = getItemName(id);
-                    
-                    return (
-                      <SortableItem
-                        key={id}
-                        id={id}
-                        onMoveUp={() => moveItem(index, 'up')}
-                        onMoveDown={() => moveItem(index, 'down')}
-                        isFirst={index === 0}
-                        isLast={index === customOrder.length - 1}
-                        showMoveButtons={customOrder.length > 3}
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs text-muted-foreground w-5">{index + 1}</span>
-                          <span className={cn(
-                            "text-sm flex-1",
-                            isJuz && "font-medium text-primary",
-                            isSurahPortion && "text-amber-600 dark:text-amber-400"
-                          )}>
-                            {name}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => removeFromOrder(id)}
-                            className="p-1 hover:bg-destructive/20 rounded text-destructive"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      </SortableItem>
-                    );
-                  })}
+                  {customOrder.map((id, index) => (
+                    <SortableRow
+                      key={id}
+                      id={id}
+                      index={index}
+                      total={customOrder.length}
+                      isAnchor={anchor === id}
+                      onSelectAnchor={() => setAnchor(anchor === id ? null : id)}
+                      onMove={to => moveItem(index, to)}
+                      onRemove={() => removeItem(id)}
+                    />
+                  ))}
                 </div>
               </SortableContext>
             </DndContext>
           ) : (
-            <div className="text-center py-8 text-muted-foreground">
-              <Layers className="h-10 w-10 mx-auto mb-2 opacity-50" />
+            <div className="py-8 text-center text-muted-foreground">
+              <Layers className="mx-auto mb-2 h-10 w-10 opacity-50" />
               <p className="text-sm">لم تختر أي عناصر</p>
-              <p className="text-xs mt-1">اضغط على العناصر من القائمة</p>
+              <p className="mt-1 text-xs">اضغط على العناصر من قائمة المتاح</p>
             </div>
           )}
-        </ScrollArea>
+        </div>
       </div>
     </div>
   );

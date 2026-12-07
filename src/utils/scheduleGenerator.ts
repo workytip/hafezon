@@ -234,11 +234,25 @@ export const generateDailyTasks = (
     currentSurah: number, 
     order: 'forward' | 'backward' | 'custom'
   ): number => {
+    // مع سور محفوظة محددة: لا ننتقل إلا إلى سورة محفوظة (ونعود لأولها بعد آخرها)
+    if (memorizedSurahs.length > 0) {
+      const sorted = [...memorizedSurahs].sort((a, b) => a - b);
+      if (order === 'backward') {
+        const prev = [...sorted].reverse().find(n => n < currentSurah);
+        return prev ?? sorted[sorted.length - 1];
+      }
+      return sorted.find(n => n > currentSurah) ?? sorted[0];
+    }
     if (order === 'backward') {
       return currentSurah > 1 ? currentSurah - 1 : 114;
     }
     return currentSurah < 114 ? currentSurah + 1 : 1;
   };
+
+  // نقطة بداية المراجعة البعيدة يجب أن تكون سورة محفوظة
+  if (memorizedSurahs.length > 0 && !memorizedSurahs.includes(farReviewCurrentSurah)) {
+    farReviewCurrentSurah = getNextSurah(farReviewCurrentSurah, farReviewOrder === 'backward' ? 'backward' : 'forward');
+  }
 
   // دالة لحساب نطاق المراجعة القريبة
   const calculateNearReviewRange = (amount: number): VerseRange | undefined => {
@@ -487,7 +501,24 @@ export const generateDailyTasks = (
   // المراجعة القريبة = آخر N وحدة محفوظة قبل اليوم (من الحفظ السابق ثم الجديد)
   // نبدأ بالوحدات المحفوظة قبل نقطة البداية حتى لا تكون المراجعة فارغة في الأيام الأولى
   const recentUnits: number[] = [];
-  if (isUnitBased) {
+  // صفحات السور المحفوظة المحددة (الإعداد المخصص)
+  const memorizedSurahPages = new Set<number>();
+  memorizedSurahs.forEach(n => {
+    const s = getSurahByNumber(n);
+    if (s) for (let p = s.startPage; p <= s.endPage; p++) memorizedSurahPages.add(p);
+  });
+  if (isUnitBased && hasMemoizedSurahs) {
+    // نأخذ فقط الوحدات المحفوظة فعلاً قبل نقطة البداية، لا كل ما قبلها
+    const lookBack = Math.ceil(Math.max(settings.dailyNearReview, 1) * 2);
+    const inCurrentSurah = (page: number) =>
+      !!currentSurahData && page >= currentSurahData.startPage;
+    for (let u = startUnit - 1; u >= 1 && recentUnits.length < lookBack; u--) {
+      const page = getUnitPages(u)[0];
+      if (!page) continue;
+      if (memorizedSurahPages.has(page) || inCurrentSurah(page)) recentUnits.unshift(u);
+      else if (recentUnits.length > 0) break; // نتوقف عند أول فجوة غير محفوظة
+    }
+  } else if (isUnitBased) {
     const lowerBound = hasPriorMemorization && !isFromEnd
       ? 1
       : pageToUnit(currentSurahData?.startPage || startUnit);
@@ -526,6 +557,64 @@ export const generateDailyTasks = (
     farPointer = last >= farRegion.end ? farRegion.start : last + 1;
     return rangeFromUnits(units);
   };
+
+  // ===== دورة على قائمة مقاطع (سور / أجزاء) بالترتيب =====
+  // كل يوم نأخذ المقدار من المقطع الحالي فقط حتى ينتهي، ثم ننتقل للمقطع التالي، وبعد الأخير نعود للأول
+  type Segment = { start: number; end: number; label?: string };
+  const createCycler = (segments: Segment[], startIndex = 0) => {
+    let idx = segments.length > 0 ? Math.min(Math.max(startIndex, 0), segments.length - 1) : 0;
+    let pos = segments[idx]?.start ?? 0;
+    return (amount: number): VerseRange | undefined => {
+      if (segments.length === 0 || amount <= 0) return undefined;
+      const seg = segments[idx];
+      const start = pos;
+      const end = Math.min(seg.end, start + Math.max(1, Math.ceil(amount)) - 1);
+      if (end >= seg.end) {
+        idx = (idx + 1) % segments.length;
+        pos = segments[idx].start;
+      } else {
+        pos = end + 1;
+      }
+      return {
+        surahNumber: getSurahByPage(start)?.number || 1,
+        surahName: seg.label || surahLabelForPages(start, end),
+        startVerse: start,
+        endVerse: end,
+      };
+    };
+  };
+
+  const segmentsFromCustomOrder = (items: string[]): Segment[] =>
+    items.flatMap(item => {
+      const data = parseCustomOrderItem(item);
+      if (!data || data.endPage < data.startPage) return [];
+      const label = item.startsWith('juz-') ? undefined : getSurahByNumber(data.surahNumber)?.arabicName;
+      return [{ start: data.startPage, end: data.endPage, label }];
+    });
+
+  // المراجعة البعيدة مع سور محفوظة محددة (صفحات / أرباع / أحزاب)
+  let farCycler: ((amount: number) => VerseRange | undefined) | null = null;
+  if (isUnitBased && hasMemoizedSurahs) {
+    if (farReviewOrder === 'custom' && farReviewCustomOrder.length > 0) {
+      farCycler = createCycler(segmentsFromCustomOrder(farReviewCustomOrder));
+    } else {
+      const sorted = [...memorizedSurahs].sort((a, b) => a - b);
+      const ordered = farReviewOrder === 'backward' ? sorted.reverse() : sorted;
+      const segments = ordered.flatMap(n => {
+        const s = getSurahByNumber(n);
+        return s ? [{ start: s.startPage, end: s.endPage, label: s.arabicName }] : [];
+      });
+      const startIndex = Math.max(0, ordered.findIndex(n =>
+        farReviewOrder === 'backward' ? n <= settings.farReviewSurahNumber : n >= settings.farReviewSurahNumber));
+      farCycler = createCycler(segments, startIndex);
+    }
+  }
+
+  // المراجعة القريبة المخصصة: بالإضافة لآخر المحفوظ الجديد، نراجع من قائمة السور المختارة بالترتيب
+  const nearListCycler = isUnitBased && nearReviewOrder === 'custom' && nearReviewCustomOrder.length > 0
+    ? createCycler(segmentsFromCustomOrder(nearReviewCustomOrder))
+    : null;
+  const nearListDaily = settings.dailyNearListReview ?? settings.dailyNearReview;
 
   // ===== فترة المراجعة المكثفة =====
   const intensive = settings.intensiveReview && settings.intensiveReview.days > 0
@@ -692,6 +781,9 @@ export const generateDailyTasks = (
       const lastEntry = [...dayHistory.slice(0, day)].reverse().find(e => e.verseRange);
       nearReviewRange = buildRangeFromHistory(lastEntry);
     }
+    const nearListRange = nearListCycler && !isIntensiveDay
+      ? nearListCycler(isRestDay ? nearListDaily * 2 : nearListDaily)
+      : undefined;
     // نضيف حفظ اليوم بعد حساب المراجعة حتى تُراجَع من الغد
     recentUnits.push(...newMemUnits);
     newMemPages.forEach(p => memorizedPages.add(p));
@@ -710,7 +802,7 @@ export const generateDailyTasks = (
     const farReviewRange = isIntensiveDay
       ? undefined
       : hasMemoizedSurahs
-      ? calculateFarReviewRange(farReviewAmount)
+      ? (farCycler ? farCycler(farReviewAmount) : calculateFarReviewRange(farReviewAmount))
       : farRegion
       ? nextFarRegionRange(farReviewAmount)
       : (day >= 7 && farReviewAmount > 0 ? buildRangeFromHistory(dayHistory[day - 7]) : undefined);
@@ -869,6 +961,23 @@ export const generateDailyTasks = (
         weeklyPreparation: false,
       },
     };
+
+    // المراجعة القريبة = آخر المحفوظ الجديد + مقدار من السور المختارة (الترتيب المخصص)
+    if (nearListRange) {
+      const { startVerse: from, endVerse: to } = nearListRange;
+      const listLabel = `ص${from}${to !== from ? `-${to}` : ''} (${nearListRange.surahName})`;
+      const hasRecent = !!nearReviewRange;
+      task.nearReview = {
+        surahName: hasRecent ? `${task.nearReview.surahName} + ${nearListRange.surahName}` : nearListRange.surahName,
+        pages: [...new Set([...task.nearReview.pages, ...pagesOfRange(nearListRange)])].sort((x, y) => x - y),
+        unitLabel: hasRecent ? `${task.nearReview.unitLabel} + ${listLabel}` : listLabel,
+        description: hasRecent
+          ? `${task.nearReview.description} + من السور المختارة: ${listLabel}`
+          : `مراجعة قريبة من السور المختارة: ${listLabel}`,
+        // عند الدمج نترك العدّ لقائمة الصفحات
+        verseRange: hasRecent ? undefined : nearListRange,
+      };
+    }
 
     if (isIntensiveDay && intensive && intensivePlan) {
       const pages = intensivePlan[intensiveIndex];

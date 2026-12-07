@@ -54,7 +54,16 @@ export const SettingsForm = ({ onSubmit, initialSettings }: SettingsFormProps) =
   const [memorizedSurahs, setMemorizedSurahs] = useState<number[]>(
     initialSettings?.memorizedSurahs || []
   );
-  const [memorizedJuzs, setMemorizedJuzs] = useState<number[]>([]);
+  // نستعيد الأجزاء المكتملة من السور المحفوظة عند تعديل الإعدادات (وإلا تتفكك الأجزاء إلى سور منفردة)
+  const [memorizedJuzs, setMemorizedJuzs] = useState<number[]>(() => {
+    const saved = new Set(initialSettings?.memorizedSurahs || []);
+    if (saved.size === 0) return [];
+    return juzs
+      .filter(juz => surahs
+        .filter(s => s.startPage <= juz.endPage && s.endPage >= juz.startPage)
+        .every(s => saved.has(s.number)))
+      .map(juz => juz.number);
+  });
   const [dailyNewMemorization, setDailyNewMemorization] = useState<number>(
     initialSettings?.dailyNewMemorization || 1
   );
@@ -77,6 +86,9 @@ export const SettingsForm = ({ onSubmit, initialSettings }: SettingsFormProps) =
   );
   const [nearReviewOrder, setNearReviewOrder] = useState<ReviewOrder>(
     initialSettings?.nearReviewOrder || 'forward'
+  );
+  const [dailyNearListReview, setDailyNearListReview] = useState<number>(
+    initialSettings?.dailyNearListReview ?? initialSettings?.dailyNearReview ?? 3
   );
 
   // الحالة - المراجعة البعيدة
@@ -195,6 +207,12 @@ export const SettingsForm = ({ onSubmit, initialSettings }: SettingsFormProps) =
   const getValidIds = useCallback(() => {
     const validIds = new Set<string>();
     memorizedJuzs.forEach((juzNum) => validIds.add(`juz-${juzNum}`));
+    // جزء كل سوره محفوظة يُعدّ صالحاً حتى لو لم يُختر الجزء نفسه
+    const memorizedSet = new Set(allMemorizedSurahs);
+    juzs.forEach((juz) => {
+      const inJuz = surahs.filter(s => s.startPage <= juz.endPage && s.endPage >= juz.startPage);
+      if (inJuz.length > 0 && inJuz.every(s => memorizedSet.has(s.number))) validIds.add(`juz-${juz.number}`);
+    });
     allMemorizedSurahs.forEach((surahNum) => {
       validIds.add(`surah-${surahNum}`);
       // أضف الأجزاء الفرعية للسور الطويلة (surah-X-juz-Y)
@@ -354,6 +372,7 @@ export const SettingsForm = ({ onSubmit, initialSettings }: SettingsFormProps) =
       nearReviewCustomOrder: nearReviewOrder === 'custom' 
         ? nearCustomOrder 
         : undefined,
+      dailyNearListReview: nearReviewOrder === 'custom' ? dailyNearListReview : undefined,
       farReviewSurahNumber,
       farReviewStartVerse,
       dailyFarReview,
@@ -1033,6 +1052,23 @@ export const SettingsForm = ({ onSubmit, initialSettings }: SettingsFormProps) =
                     <Label className="text-base font-semibold text-emerald-700 dark:text-emerald-400">
                       ترتيب المراجعة القريبة المخصص
                     </Label>
+                  </div>
+                  <div className="space-y-2 rounded-lg bg-background/60 p-3">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-sm">المقدار اليومي من السور المختارة</Label>
+                      <span className="font-bold text-emerald-700 dark:text-emerald-400">{dailyNearListReview} صفحة</span>
+                    </div>
+                    <Slider
+                      value={[dailyNearListReview]}
+                      onValueChange={(v) => setDailyNearListReview(v[0])}
+                      min={1}
+                      max={20}
+                      step={1}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      يومياً: آخر {dailyNearReview} صفحة من حفظك الجديد + {dailyNearListReview} صفحة من القائمة بالترتيب،
+                      سورة بعد سورة حتى تنتهي القائمة ثم تبدأ من جديد.
+                    </p>
                   </div>
                   <FlexibleSortableList
                     memorizedSurahs={memorizedSurahs}

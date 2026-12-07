@@ -35,6 +35,8 @@ export interface UserSettings {
   dailyNearReview: number;
   // ترتيب المراجعة القريبة
   nearReviewOrder: ReviewOrder;
+  // مقدار المراجعة اليومي من السور المختارة (الترتيب المخصص) — يُضاف لآخر المحفوظ الجديد
+  dailyNearListReview?: number;
   // الترتيب المخصص للمراجعة القريبة (strings مثل "2" أو "surah-2-juz-3" أو "juz-30")
   nearReviewCustomOrder?: string[];
   

@@ -676,3 +676,101 @@ describe('فترة المراجعة المكثفة', () => {
     expect(tasks.some(t => t.intensive)).toBe(false);
   });
 });
+
+// ===== الإعداد المخصص: المراجعة داخل السور المحفوظة فقط =====
+
+import { surahs as allSurahs } from '@/data/quranData';
+
+const pagesOfSurahs = (nums: number[]) => {
+  const set = new Set<number>();
+  nums.forEach(n => {
+    const s = allSurahs.find(x => x.number === n)!;
+    for (let p = s.startPage; p <= s.endPage; p++) set.add(p);
+  });
+  return set;
+};
+
+describe('المراجعة لا تخرج عن السور المحفوظة', () => {
+  // محفوظ: الملك والقلم وجزء عم، والحفظ الجديد من البقرة ص25
+  const memorized = [67, 68, ...Array.from({ length: 37 }, (_, i) => 78 + i)];
+  const allowed = pagesOfSurahs(memorized);
+
+  it('المراجعة البعيدة (بترتيب المصحف) تدور على المحفوظ فقط', () => {
+    const tasks = generateDailyTasks(baseSettings({
+      setupMode: 'full',
+      memorizedSurahs: memorized,
+      currentMemorizedPages: allowed.size,
+      dailyFarReview: 10,
+      farReviewSurahNumber: 1, // غير محفوظة → تبدأ من أول محفوظ
+    }), 30);
+    const farPages = tasks.flatMap(t => t.farReview.pages);
+    expect(farPages.length).toBeGreaterThan(0);
+    // الصفحات المحفوظة + الصفحات الجديدة فقط
+    farPages.forEach(p => expect(allowed.has(p)).toBe(true));
+    expect(tasks[0].farReview.pages[0]).toBe(562); // بداية الملك
+  });
+
+  it('المراجعة البعيدة بعكس المصحف تبقى داخل المحفوظ', () => {
+    const tasks = generateDailyTasks(baseSettings({
+      setupMode: 'full',
+      memorizedSurahs: memorized,
+      currentMemorizedPages: allowed.size,
+      dailyFarReview: 5,
+      farReviewOrder: 'backward',
+      farReviewSurahNumber: 114,
+    }), 40);
+    tasks.flatMap(t => t.farReview.pages).forEach(p => expect(allowed.has(p)).toBe(true));
+  });
+
+  it('المراجعة القريبة في اليوم الأول لا تأخذ صفحات غير محفوظة قبل البداية', () => {
+    const tasks = generateDailyTasks(baseSettings({
+      setupMode: 'full',
+      memorizedSurahs: memorized,
+      currentMemorizedPages: allowed.size,
+      dailyNearReview: 5,
+    }), 3);
+    // البداية ص25 من البقرة: ما قبلها في البقرة (ص2-24) يُعدّ محفوظاً، لا ما قبل البقرة
+    tasks[0].nearReview.pages.forEach(p => expect(p >= 2 && p < 25).toBe(true));
+  });
+});
+
+describe('المراجعة القريبة المخصصة: آخر الجديد + قائمة السور بالترتيب', () => {
+  const s = () => baseSettings({
+    setupMode: 'full',
+    memorizedSurahs: [5, 12], // المائدة ويوسف
+    currentMemorizedPages: 50,
+    dailyNearReview: 5,
+    nearReviewOrder: 'custom',
+    nearReviewCustomOrder: ['surah-5', 'surah-12'],
+    dailyNearListReview: 3,
+  });
+
+  it('تجمع آخر المحفوظ الجديد مع 3 صفحات من القائمة', () => {
+    const tasks = generateDailyTasks(s(), 3);
+    // اليوم الثاني: ص25 (أمس) + المائدة
+    expect(tasks[1].nearReview.pages).toContain(25);
+    expect(tasks[1].nearReview.unitLabel).toContain('المائدة');
+  });
+
+  it('تكمل المائدة 3 صفحات يومياً ثم تنتقل ليوسف ثم تعود للمائدة', () => {
+    const maidah = allSurahs.find(x => x.number === 5)!;
+    const yusuf = allSurahs.find(x => x.number === 12)!;
+    const days = Math.ceil(maidah.totalPages / 3) + Math.ceil(yusuf.totalPages / 3) + 1;
+    const tasks = generateDailyTasks(s(), days);
+    const labels = tasks.map(t => t.nearReview.unitLabel);
+    expect(labels[0]).toContain(`ص${maidah.startPage}-${maidah.startPage + 2} (المائدة)`);
+    const firstYusuf = labels.findIndex(l => l.includes('(يوسف)'));
+    expect(firstYusuf).toBe(Math.ceil(maidah.totalPages / 3));
+    expect(labels[firstYusuf]).toContain(`ص${yusuf.startPage}-${yusuf.startPage + 2} (يوسف)`);
+    expect(labels[labels.length - 1]).toContain('(المائدة)');
+  });
+
+  it('لا توجد صفحات من خارج القائمة في جزء القائمة', () => {
+    const allowed = pagesOfSurahs([5, 12]);
+    const tasks = generateDailyTasks(s(), 30);
+    tasks.forEach(t => {
+      const recent = new Set(t.nearReview.pages.filter(p => p >= 2 && p < 60)); // البقرة (الجديد)
+      t.nearReview.pages.filter(p => !recent.has(p)).forEach(p => expect(allowed.has(p)).toBe(true));
+    });
+  });
+});
