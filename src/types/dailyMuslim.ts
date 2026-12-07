@@ -24,6 +24,7 @@ export const PRAYER_SECTIONS: PrayerSection[] = [
 
 export interface DailyMuslimSettings {
   goals: DailyMuslimGoal[];
+  duhaMinutesAfterSunrise?: number;
 }
 
 export interface DailyMuslimDayProgress {
@@ -45,7 +46,6 @@ export const DEFAULT_DAILY_GOALS: Omit<DailyMuslimGoal, 'order'>[] = [
   { id: 'def-fajr-sunnah', label: 'سنة الفجر', icon: '🤲', sectionId: 'fajr' },
   // الضحى
   { id: 'def-duha-prayer', label: 'صلاة الضحى', icon: '🌤️', sectionId: 'duha' },
-  { id: 'def-duha-dhikr', label: 'أذكار الضحى', icon: '📿', sectionId: 'duha' },
   // الظهر
   { id: 'def-dhuhr-prayer', label: 'صلاة الظهر في وقتها', icon: '🕌', sectionId: 'dhuhr' },
   { id: 'def-dhuhr-sunnah', label: 'السنن الرواتب', icon: '🤲', sectionId: 'dhuhr' },

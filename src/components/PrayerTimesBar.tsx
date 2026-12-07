@@ -101,12 +101,13 @@ export function PrayerTimesBar() {
 }
 
 // Compact inline time badge for card headers
-export function PrayerTimeBadge({ prayerKey }: { prayerKey: PrayerKey }) {
+export function PrayerTimeBadge({ prayerKey, overrideTime }: { prayerKey: PrayerKey; overrideTime?: Date }) {
   const { times } = usePrayerTimes();
-  if (!times) return null;
+  const t = overrideTime ?? times?.[prayerKey];
+  if (!t) return null;
   return (
     <span className="text-xs text-muted-foreground font-mono">
-      {formatTime(times[prayerKey])}
+      {formatTime(t)}
     </span>
   );
 }

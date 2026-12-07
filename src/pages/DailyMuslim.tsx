@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Sun, ChevronRight, ChevronLeft, Calendar, Settings2, RotateCcw,
   Sparkles, Image as ImageIcon, FileText, MessageSquare, BookOpen,
-  Plus, Trash2, ArrowLeft, ArrowRight, CheckCircle2, Timer,
+  Plus, Trash2, GripVertical, CheckCircle2, Timer,
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
@@ -21,7 +21,7 @@ import {
 import { DailyMuslimExportTable } from '@/components/DailyMuslimExportTable';
 import { MiniPomodoro } from '@/components/MiniPomodoro';
 import { PrayerTimesBar, PrayerTimeBadge } from '@/components/PrayerTimesBar';
-import { PrayerKey } from '@/hooks/usePrayerTimes';
+import { PrayerKey, usePrayerTimes } from '@/hooks/usePrayerTimes';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 
 const toDateKey = (d: Date) => {
@@ -55,6 +55,8 @@ const DailyMuslim = () => {
   const [view, setView] = useState<'day' | 'week' | 'month'>('day');
   const [showSettings, setShowSettings] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [exportMode, setExportMode] = useState<null | 'day' | 'week' | 'month'>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [newGoalLabel, setNewGoalLabel] = useState('');
@@ -81,8 +83,34 @@ const DailyMuslim = () => {
     () => hafezonProgress?.tasks?.find(t => t.date === selectedKey) ?? null,
     [hafezonProgress, selectedKey]
   );
-  const isRestDay = hafezonTask?.newMemorization?.unitLabel === 'يوم مراجعة';
+  // يوم بلا حفظ جديد: يوم راحة، أو فترة مراجعة مكثفة، أو جدول قديم محفوظ بالتسمية السابقة
+  const restLabel = hafezonTask?.newMemorization?.unitLabel || '';
+  const isRestDay = !!hafezonTask?.intensive || restLabel.startsWith('يوم راحة') || restLabel === 'يوم مراجعة';
   const hafezDayProgress = getHafezProgress(selectedKey);
+
+  const { times: prayerTimes } = usePrayerTimes();
+  const duhaOffset = progress?.settings?.duhaMinutesAfterSunrise ?? 180;
+  const customDuhaTime = useMemo(() => {
+    if (!prayerTimes) return undefined;
+    return new Date(prayerTimes.sunrise.getTime() + duhaOffset * 60_000);
+  }, [prayerTimes, duhaOffset]);
+  const fmt12 = (d: Date) =>
+    d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+  const reorderGoals = (dragged: string, target: string) => {
+    if (dragged === target) return;
+    const dg = goals.find(g => g.id === dragged);
+    const tg = goals.find(g => g.id === target);
+    if (!dg || !tg || dg.sectionId !== tg.sectionId) return;
+    const section = goals.filter(g => g.sectionId === dg.sectionId).sort((a, b) => a.order - b.order);
+    const from = section.findIndex(g => g.id === dragged);
+    const to   = section.findIndex(g => g.id === target);
+    const reordered = [...section];
+    const [item] = reordered.splice(from, 1);
+    reordered.splice(to, 0, item);
+    const others = goals.filter(g => g.sectionId !== dg.sectionId);
+    saveSettings({ ...progress.settings, goals: [...others, ...reordered.map((g, i) => ({ ...g, order: i }))] });
+  };
 
   // Arab week starts on Saturday (day 6). Find Saturday of the week containing selectedDate.
   const weekDates = useMemo(() => {
@@ -304,7 +332,42 @@ const DailyMuslim = () => {
                   </div>
                 </div>
 
+                {/* ضبط وقت الضحى */}
+                <div className="border border-primary/20 rounded-lg p-4 space-y-3 bg-primary/2">
+                  <p className="text-sm font-medium flex items-center gap-2">
+                    <span className="text-lg">🌤️</span>وقت صلاة الضحى
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    تُحسب من وقت الشروق — اختر عدد الدقائق بعده
+                  </p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {[30, 60, 90, 120, 150, 180, 210].map(mins => (
+                      <button
+                        key={mins}
+                        onClick={() => saveSettings({ ...progress.settings, duhaMinutesAfterSunrise: mins })}
+                        className={cn(
+                          'text-xs px-3 py-1.5 rounded-full border transition-all',
+                          duhaOffset === mins
+                            ? 'bg-primary text-primary-foreground border-primary'
+                            : 'border-border hover:border-primary hover:text-primary'
+                        )}
+                      >
+                        {mins < 60 ? `${mins} د` : mins % 60 === 0 ? `${mins / 60} س` : `${Math.floor(mins / 60)}س ${mins % 60}د`}
+                      </button>
+                    ))}
+                  </div>
+                  {customDuhaTime && prayerTimes && (
+                    <p className="text-xs text-muted-foreground">
+                      الشروق {fmt12(prayerTimes.sunrise)} ← الضحى {fmt12(customDuhaTime)}
+                    </p>
+                  )}
+                </div>
+
                 {/* قائمة الأهداف بالأقسام */}
+                <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                  <GripVertical className="h-3.5 w-3.5" />
+                  اسحب الأهداف لتغيير ترتيبها داخل كل قسم
+                </p>
                 {goalsBySection.map(({ section, items }) => (
                   <div key={section.id} className="space-y-2">
                     <h3 className="font-bold text-foreground flex items-center gap-2">
@@ -315,29 +378,28 @@ const DailyMuslim = () => {
                       <p className="text-sm text-muted-foreground italic px-3">لا توجد أهداف في هذا القسم</p>
                     ) : (
                       <div className="space-y-1.5">
-                        {items.map((g, i) => (
-                          <div key={g.id} className="flex items-center gap-2 p-2 rounded-lg bg-muted/30 border border-border">
+                        {items.map(g => (
+                          <div
+                            key={g.id}
+                            draggable
+                            onDragStart={() => setDragId(g.id)}
+                            onDragOver={e => { e.preventDefault(); setDragOverId(g.id); }}
+                            onDrop={e => { e.preventDefault(); if (dragId) reorderGoals(dragId, g.id); setDragId(null); setDragOverId(null); }}
+                            onDragEnd={() => { setDragId(null); setDragOverId(null); }}
+                            className={cn(
+                              'flex items-center gap-2 p-2 rounded-lg border transition-all cursor-grab active:cursor-grabbing select-none',
+                              dragOverId === g.id ? 'border-primary bg-primary/5 scale-[1.01]' : 'bg-muted/30 border-border',
+                              dragId === g.id && 'opacity-40'
+                            )}
+                          >
+                            <GripVertical className="h-4 w-4 text-muted-foreground shrink-0" />
                             <span className="text-xl">{g.icon}</span>
                             <span className="flex-1 text-sm">{g.label}</span>
-                            <div className="flex items-center gap-0.5">
-                              <button
-                                onClick={() => moveGoal(g.id, 'up')}
-                                disabled={i === 0}
-                                className="p-1 hover:bg-accent rounded disabled:opacity-30"
-                                aria-label="up"
-                              ><ArrowRight className="h-3.5 w-3.5 rotate-90" /></button>
-                              <button
-                                onClick={() => moveGoal(g.id, 'down')}
-                                disabled={i === items.length - 1}
-                                className="p-1 hover:bg-accent rounded disabled:opacity-30"
-                                aria-label="down"
-                              ><ArrowLeft className="h-3.5 w-3.5 rotate-90" /></button>
-                              <button
-                                onClick={() => removeGoal(g.id)}
-                                className="p-1 hover:bg-destructive/20 text-destructive rounded"
-                                aria-label="delete"
-                              ><Trash2 className="h-3.5 w-3.5" /></button>
-                            </div>
+                            <button
+                              onClick={() => removeGoal(g.id)}
+                              className="p-1 hover:bg-destructive/20 text-destructive rounded"
+                              aria-label="delete"
+                            ><Trash2 className="h-3.5 w-3.5" /></button>
                           </div>
                         ))}
                       </div>
@@ -450,9 +512,16 @@ const DailyMuslim = () => {
                             <span className="text-xl">{section.icon}</span>
                             <div className="flex flex-col">
                               <span>{section.name}</span>
-                              {['fajr','duha','dhuhr','asr','maghrib','isha'].includes(section.id) && (
-                                <PrayerTimeBadge prayerKey={section.id as PrayerKey} />
-                              )}
+                              {['fajr','duha','dhuhr','asr','maghrib','isha'].includes(section.id) && (() => {
+                                const t = section.id === 'duha'
+                                  ? customDuhaTime
+                                  : prayerTimes?.[section.id as PrayerKey];
+                                return t ? (
+                                  <span className="text-[11px] font-medium text-primary font-mono">
+                                    {fmt12(t)}
+                                  </span>
+                                ) : null;
+                              })()}
                             </div>
                           </div>
                           <span className={cn(
